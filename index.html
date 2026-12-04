@@ -1,0 +1,193 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Football AI Predictor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:#fff;font-family:Arial,sans-serif;padding:20px}
+header{text-align:center;padding:25px 5px}
+h1{color:#55d98b;font-size:27px}
+.subtitle{color:#9ba9bd}
+.card{background:#1b293b;padding:18px;border-radius:15px;margin:16px 0}
+h2{font-size:19px;margin-top:0}
+input,button{width:100%;padding:13px;margin:7px 0;border-radius:9px;font-size:15px}
+input{background:#101827;border:1px solid #40516a;color:white}
+button{background:#35bd78;color:#071b12;border:0;font-weight:bold}
+button.secondary{background:#34445b;color:white}
+.result{text-align:center;font-size:19px;line-height:1.8}
+.prob{font-size:25px;color:#55d98b;font-weight:bold}
+small{color:#9ba9bd}
+.match{padding:12px 0;border-bottom:1px solid #35445a}
+footer{text-align:center;color:#718096;padding:20px}
+</style>
+</head>
+<body>
+
+<header>
+<h1>⚽ FOOTBALL AI PREDICTOR</h1>
+<div class="subtitle">Интеллектуальный анализ футбольных матчей</div>
+</header>
+
+<div class="card">
+<h2>🧠 Прогноз матча</h2>
+<input id="homeTeam" placeholder="Домашняя команда">
+<input id="awayTeam" placeholder="Гостевая команда">
+<button onclick="predict()">РАССЧИТАТЬ ПРОГНОЗ</button>
+<div id="prediction" class="result">
+<small>Выбери команды для анализа</small>
+</div>
+</div>
+
+<div class="card">
+<h2>📊 Добавить результат в базу</h2>
+<input id="oldHome" placeholder="Домашняя команда">
+<input id="oldAway" placeholder="Гостевая команда">
+<input id="homeGoals" type="number" min="0" max="30" placeholder="Голы хозяев">
+<input id="awayGoals" type="number" min="0" max="30" placeholder="Голы гостей">
+<button onclick="addMatch()">СОХРАНИТЬ МАТЧ</button>
+</div>
+
+<div class="card">
+<h2>📚 Собственная база матчей</h2>
+<div id="database"></div>
+<button class="secondary" onclick="clearDatabase()">ОЧИСТИТЬ БАЗУ</button>
+</div>
+
+<footer>Football AI Predictor · Version 1.0</footer>
+
+<script>
+let matches = JSON.parse(localStorage.getItem("footballMatches") || "[]");
+
+function save(){
+ localStorage.setItem("footballMatches",JSON.stringify(matches));
+ render();
+}
+
+function addMatch(){
+ const h=document.getElementById("oldHome").value.trim();
+ const a=document.getElementById("oldAway").value.trim();
+ const hg=document.getElementById("homeGoals").value;
+ const ag=document.getElementById("awayGoals").value;
+
+ if(!h||!a||h.toLowerCase()===a.toLowerCase()||hg===""||ag===""||
+ Number(hg)<0||Number(ag)<0||Number(hg)>30||Number(ag)>30){
+  alert("Проверь данные матча");
+  return;
+ }
+
+ matches.push({h,a,hg:Number(hg),ag:Number(ag)});
+ save();
+
+ document.getElementById("oldHome").value="";
+ document.getElementById("oldAway").value="";
+ document.getElementById("homeGoals").value="";
+ document.getElementById("awayGoals").value="";
+ alert("Матч добавлен в базу!");
+}
+
+function stats(team,role){
+ const list=matches.filter(m=>
+  (role==="home" && m.h.toLowerCase()===team.toLowerCase()) ||
+  (role==="away" && m.a.toLowerCase()===team.toLowerCase()) ||
+  role==="all" && (m.h.toLowerCase()===team.toLowerCase()||m.a.toLowerCase()===team.toLowerCase())
+ );
+ if(!list.length)return null;
+
+ let gf=0,ga=0;
+ list.forEach(m=>{
+  if(m.h.toLowerCase()===team.toLowerCase()){
+   gf+=m.hg;ga+=m.ag;
+  }else{
+   gf+=m.ag;ga+=m.hg;
+  }
+ });
+ return {gf:gf/list.length,ga:ga/list.length,n:list.length};
+}
+
+function poisson(k,lambda){
+ let p=Math.exp(-lambda);
+ for(let i=1;i<=k;i++)p*=lambda/i;
+ return p;
+}
+
+function predict(){
+ const h=document.getElementById("homeTeam").value.trim();
+ const a=document.getElementById("awayTeam").value.trim();
+ const out=document.getElementById("prediction");
+
+ if(!h||!a||h.toLowerCase()===a.toLowerCase()){
+  out.innerHTML="Введи названия двух разных команд";
+  return;
+ }
+
+ const hs=stats(h,"home")||stats(h,"all");
+ const as=stats(a,"away")||stats(a,"all");
+
+ if(!hs||!as){
+  out.innerHTML="Недостаточно данных.<br><small>Сначала добавь исторические матчи обеих команд.</small>";
+  return;
+ }
+
+ const lambdaH=Math.max(0.15,(hs.gf+as.ga)/2);
+ const lambdaA=Math.max(0.15,(as.gf+hs.ga)/2);
+
+ let win=0,draw=0,lose=0,best=0,score="";
+
+ for(let i=0;i<=7;i++){
+  for(let j=0;j<=7;j++){
+   const p=poisson(i,lambdaH)*poisson(j,lambdaA);
+   if(i>j)win+=p;
+   else if(i===j)draw+=p;
+   else lose+=p;
+   if(p>best){best=p;score=i+":"+j;}
+  }
+ }
+
+ const pct=x=>(x*100).toFixed(1)+"%";
+
+ out.innerHTML=`
+ <h3>${h} — ${a}</h3>
+ <div>Победа хозяев</div><div class="prob">${pct(win)}</div>
+ <div>Ничья</div><div class="prob">${pct(draw)}</div>
+ <div>Победа гостей</div><div class="prob">${pct(lose)}</div>
+ <hr>
+ <div>Ожидаемые голы: ${lambdaH.toFixed(2)} : ${lambdaA.toFixed(2)}</div>
+ <div>Наиболее вероятный счёт: <b>${score}</b></div>
+ <small>История: ${hs.n} матчей хозяев и ${as.n} матчей гостей.</small>
+ <br><small>Математическая модель Пуассона. Это оценка, а не гарантия результата.</small>
+ `;
+}
+
+function render(){
+ const db=document.getElementById("database");
+ if(!matches.length){
+  db.innerHTML="<small>База пока пустая. Добавь первые результаты.</small>";
+  return;
+ }
+ db.innerHTML=matches.map((m,i)=>`
+ <div class="match">
+ ${m.h} <b>${m.hg}:${m.ag}</b> ${m.a}
+ <button class="secondary" onclick="removeMatch(${i})">Удалить</button>
+ </div>`).join("");
+}
+
+function removeMatch(i){
+ matches.splice(i,1);
+ save();
+}
+
+function clearDatabase(){
+ if(confirm("Удалить всю базу матчей?")){
+  matches=[];
+  save();
+ }
+}
+
+render();
+</script>
+</body>
+</html>
